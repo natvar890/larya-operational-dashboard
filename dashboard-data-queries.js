@@ -96,6 +96,23 @@ class LARYADashboardData {
   }
 
   /**
+   * Search deals (read-only). Uses the /search endpoint with pagination.
+   * Never POST to /crm/v3/objects/deals: that endpoint CREATES a deal.
+   */
+  async searchDeals(filters, properties) {
+    const results = [];
+    let after;
+    do {
+      const body = { filterGroups: [{ filters }], properties, limit: 100 };
+      if (after) body.after = after;
+      const response = await this.hubspotRequest('/crm/v3/objects/deals/search', 'POST', body);
+      (response.results || []).forEach(deal => results.push({ id: deal.id, properties: deal.properties }));
+      after = response.paging && response.paging.next && response.paging.next.after;
+    } while (after && results.length < 10000);
+    return results;
+  }
+
+  /**
    * Query all deals with complete property set
    */
   async getAllDeals(startDate, endDate) {
@@ -107,31 +124,20 @@ class LARYADashboardData {
         ...this.properties.dates
       ];
 
-      const filter = {
-        filters: [
-          {
-            propertyName: 'createdate',
-            operator: 'GTE',
-            value: new Date(startDate).getTime()
-          },
-          {
-            propertyName: 'createdate',
-            operator: 'LTE',
-            value: new Date(endDate).getTime()
-          }
-        ]
-      };
+      const filters = [
+        {
+          propertyName: 'createdate',
+          operator: 'GTE',
+          value: String(new Date(startDate).getTime())
+        },
+        {
+          propertyName: 'createdate',
+          operator: 'LTE',
+          value: String(new Date(endDate).getTime())
+        }
+      ];
 
-      const response = await this.hubspotRequest(
-        `/crm/v3/objects/deals?limit=100&properties=${allProps.join(',')}`,
-        'POST',
-        filter
-      );
-
-      return (response.results || []).map(deal => ({
-        id: deal.id,
-        properties: deal.properties
-      }));
+      return await this.searchDeals(filters, allProps);
     } catch (error) {
       console.error('Error fetching deals:', error);
       return [];
@@ -143,26 +149,15 @@ class LARYADashboardData {
    */
   async getDealsByStage(stage, date) {
     try {
-      const filter = {
-        filters: [
-          {
-            propertyName: 'dealstage',
-            operator: '==',
-            value: stage
-          }
-        ]
-      };
+      const filters = [
+        {
+          propertyName: 'dealstage',
+          operator: 'EQ',
+          value: stage
+        }
+      ];
 
-      const response = await this.hubspotRequest(
-        `/crm/v3/objects/deals?limit=100&properties=${this.properties.core.join(',')}`,
-        'POST',
-        filter
-      );
-
-      return (response.results || []).map(deal => ({
-        id: deal.id,
-        properties: deal.properties
-      }));
+      return await this.searchDeals(filters, this.properties.core);
     } catch (error) {
       console.error(`Error fetching deals in stage ${stage}:`, error);
       return [];
